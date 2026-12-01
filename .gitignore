@@ -69,3 +69,7 @@ c/test_vosk_speaker
 c/oprofile_data
 c/model
 c/test.wav
+
+# macOS wheel build (travis/build-wheels-osx.sh)
+build-osx-arm64/
+wheelhouse/

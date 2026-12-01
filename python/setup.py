@@ -26,7 +26,8 @@ else:
         def get_tag(self):
             abi = 'none'
             if system == 'Darwin':
-                oses = 'macosx_10_6_universal2'
+                # arm64-only builds (travis/build-wheels-osx.sh) need macOS 11+; other builds keep the old tag
+                oses = 'macosx_11_0_arm64' if machine == 'arm64' else 'macosx_10_6_universal2'
             elif system == 'Windows' and architecture == '32bit':
                 oses = 'win32'
             elif system == 'Windows' and architecture == '64bit':

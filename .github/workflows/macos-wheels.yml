@@ -1,0 +1,64 @@
+name: macOS wheels
+
+# Builds libvosk.dyld (Accelerate, static Kaldi/OpenFst) on a free Apple Silicon runner, then the arm64 Python wheel
+# and a vosk-osx-<version>-arm64.zip, smoke-tests the wheel and uploads both as artifacts. Publishes nothing.
+# See https://github.com/alphacep/vosk-api/issues/1422 and #681.
+on:
+  workflow_dispatch:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  arm64:
+    runs-on: macos-latest   # Apple Silicon; the wheel targets macOS 11+ whatever the image (MACOSX_DEPLOYMENT_TARGET)
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      - name: Tools
+        run: |
+          brew install autoconf automake libtool
+          python -m pip install --upgrade pip setuptools wheel cffi requests tqdm srt websockets
+
+      - name: Build libvosk.dyld and wheel
+        env:
+          WORK: ${{ runner.temp }}/build-osx-arm64
+          OUT: ${{ github.workspace }}/wheelhouse
+          PYTHON: python
+        run: travis/build-wheels-osx.sh
+
+      - name: Zip the library
+        run: |
+          version=$(python -c "import re; print(re.search(r'version=\"([^\"]+)\"', open('python/setup.py').read()).group(1))")
+          cd wheelhouse && mv vosk-osx-arm64 "vosk-osx-$version-arm64" && zip -r "vosk-osx-$version-arm64.zip" "vosk-osx-$version-arm64"
+
+      - name: Smoke test (fresh venv, small English model)
+        run: |
+          python -m venv /tmp/t && /tmp/t/bin/pip install wheelhouse/vosk-*-macosx_11_0_arm64.whl
+          curl -sLO https://alphacephei.com/vosk/models/vosk-model-small-en-us-0.15.zip && unzip -q vosk-model-small-en-us-0.15.zip
+          cd python/example && /tmp/t/bin/python - <<'PY'
+          import json, wave
+          from vosk import Model, KaldiRecognizer, SetLogLevel
+          SetLogLevel(-1)
+          wf = wave.open("test.wav", "rb")
+          rec = KaldiRecognizer(Model("../../vosk-model-small-en-us-0.15"), wf.getframerate())
+          while data := wf.readframes(4000):
+              rec.AcceptWaveform(data)
+          text = json.loads(rec.FinalResult())["text"]
+          print(text)
+          assert "zero" in text and "nine" in text, text
+          PY
+
+      - uses: actions/upload-artifact@v6
+        with:
+          name: vosk-osx-arm64
+          path: |
+            wheelhouse/*.whl
+            wheelhouse/*.zip
